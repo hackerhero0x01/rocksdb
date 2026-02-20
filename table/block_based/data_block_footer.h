@@ -26,7 +26,13 @@ namespace ROCKSDB_NAMESPACE {
 //   - The low 28 bits store the number of restart points (num_restarts)
 //   - The high 4 bits are reserved for metadata/features:
 //     - Bit 31: Hash index present (kDataBlockBinaryAndHash)
-//     - Bits 28-30: Reserved for future features
+//     - Bit 30: Separated KV storage (keys and values stored in separate
+//       sections within the block)
+//     - Bits 28-29: Reserved for future features
+//
+// When separated KV is enabled, an additional uint32_t is prepended before the
+// packed footer word, storing the offset to the values section within the
+// block.
 //
 // When any unrecognized reserved bit is set, DecodeFrom() returns an error,
 // allowing older versions to fail gracefully on newer formats.
@@ -43,9 +49,10 @@ struct DataBlockFooter {
   // per restart, fits at most (2^32 - 4) / 16 ≈ 268 million restarts.
   static constexpr uint32_t kMaxNumRestarts = (1u << 28) - 1;
 
-  // Maximum encoded length of a DataBlockFooter (for buffer sizing)
-  // Currently 4 bytes, but may grow in future format versions.
-  static constexpr uint32_t kMaxEncodedLength = sizeof(uint32_t);
+  // Maximum encoded length of a DataBlockFooter (for buffer sizing).
+  // 8 bytes when separated KV is enabled (values_section_offset + packed),
+  // 4 bytes otherwise.
+  static constexpr uint32_t kMaxEncodedLength = 2 * sizeof(uint32_t);
 
   // Minimum encoded length (for current format version)
   static constexpr uint32_t kMinEncodedLength = sizeof(uint32_t);
@@ -53,6 +60,12 @@ struct DataBlockFooter {
   BlockBasedTableOptions::DataBlockIndexType index_type =
       BlockBasedTableOptions::kDataBlockBinarySearch;
   uint32_t num_restarts = 0;
+
+  // Whether the block uses separated KV storage (keys and values in separate
+  // sections). When true, values_section_offset indicates where the values
+  // section begins within the block data.
+  bool separated_kv = false;
+  uint32_t values_section_offset = 0;
 
   DataBlockFooter() = default;
   DataBlockFooter(BlockBasedTableOptions::DataBlockIndexType _index_type,
